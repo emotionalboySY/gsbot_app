@@ -69,6 +69,8 @@ const PRELUDE = `(function (seed, fixedNow) {
  *   - database: Database 초기 내용 { 파일명: 문자열 }
  *   - adminHash: Database 의 admin.json 에 심을 hash (관리자 명령 검증용)
  *   - adminToken: admin_token.txt 에 심을 토큰
+ *   - java: Java 전역 (gsbot_loop 가 시작하면서 쓴다)
+ *   - files: FileStream 의 초기 내용 { 경로: 문자열 }. 넘긴 객체를 그대로 써서 두 봇이 나눠 가질 수 있다
  */
 function loadBot(opts) {
     opts = opts || {};
@@ -80,7 +82,7 @@ function loadBot(opts) {
         logs: [],
         delayed: [],      // App.runDelayed 로 예약된 것
         background: [],   // App.runOnBackgroundThread 로 넘긴 것
-        files: {},        // FileStream 이 쓴 내용 (메모리)
+        files: opts.files || {},   // FileStream 이 쓴 내용 (메모리)
         timers: {},       // 등록된 setInterval/setTimeout — 자동으로 돌지 않는다
         timerSeq: 0,
         listeners: {},
@@ -260,6 +262,7 @@ function loadBot(opts) {
     sandbox.Packages.android.content.Intent.CATEGORY_HOME = 'android.intent.category.HOME';
     sandbox.Packages.android.content.Intent.FLAG_ACTIVITY_NEW_TASK = 0x10000000;
     sandbox.global = sandbox;
+    if (opts.java) sandbox.Java = opts.java;
 
     const context = vm.createContext(sandbox);
 
@@ -334,4 +337,4 @@ function loadBot(opts) {
     return { send, emit, fireTimers, advanceTime, state, db, sandbox, context, Event };
 }
 
-module.exports = { loadBot, defaultResponse, BOT_SOURCE };
+module.exports = { loadBot, defaultResponse, BOT_SOURCE, PRELUDE };

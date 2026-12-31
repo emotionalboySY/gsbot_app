@@ -1,0 +1,20 @@
+# 봇이 멈췄는지 한 번 확인하고, 고장이 이어졌으면 푸시를 보낸다. gsbot-guard.timer 가 1분마다 부른다
+[Unit]
+Description=카카오톡 봇 고장 확인
+
+[Service]
+Type=oneshot
+User=gsbot
+ExecStart=/usr/bin/node /opt/gsbot/iris/guard.js /var/lib/gsbot/config.json
+TimeoutStartSec=120
+UMask=0077
+MemoryMax=150M
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/gsbot
+# 1분마다 시작과 끝이 기록되면 정작 볼 기록이 묻힌다. guard.js 가 쓴 것만 남긴다
+SyslogLevel=notice
+LogLevelMax=notice

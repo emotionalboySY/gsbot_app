@@ -591,7 +591,7 @@ const COMMANDS = [
 
             } else {
 
-                message = "명렁어 실행 결과: 실패\n\n슈페리얼 아이템 강화는 총 3개의 변수만 입력 가능합니다. 다시 입력해 주세요.";
+                message = "명령어 실행 결과: 실패\n\n슈페리얼 아이템 강화는 총 3개의 변수만 입력 가능합니다. 다시 입력해 주세요.";
 
             }
 
@@ -1300,6 +1300,8 @@ function replyVersusPick(msg) {
  * (bigint) msg.channelId: 각 방의 고유 id
  */
 function onMessage(msg) {
+    if(loadMovedRooms().indexOf(msg.room) >= 0) return;
+
     replyVersusPick(msg);
 
     if(!msg.content.startsWith(MESSAGE_PREFIX)) return;
@@ -1705,6 +1707,65 @@ function getNowDateKor() {
 const ROOM_LIST = ["06-21", "집사 네 마리", "그녀석의 재획교실", "아케인 편안길드", "무친자들의 모임", "앙메톡"];
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 새 봇(iris/)에 넘긴 방
+//
+// 폰 봇과 새 봇이 같은 방에 있으면 답장이 두 번 간다. 방을 하나씩 옮기는 동안
+// 넘긴 방 이름을 폰의 파일에 적어 두고, 폰 봇은 그 방을 건너뛴다. 위의 목록에서
+// 빼지 않는 것은 새 봇도 이 스크립트를 그대로 쓰기 때문이다 — 빼면 거기서도 빠진다.
+// 새 봇에는 이 파일이 없어 아무것도 건너뛰지 않는다.
+//
+// gsbot_loop 도 같은 파일을 읽는다. gsbot_loop.js 의 같은 상수와 맞춘다.
+const MOVED_ROOMS_PATH = `${FileStream.getSdcardPath()}/msgbot/Bots/gsbot/moved_rooms.json`;
+
+// 넘긴 방에서도 폰 봇이 듣는 관리자 명령. 앞의 넷은 폰에서만 되는 일이라 새 봇은
+// 듣지 않는다(iris/main.js 의 PHONE_COMMANDS). 공지는 두 봇이 각자 맡은 방에 보낸다.
+const MOVED_ROOM_COMMANDS = ["방넘기기", "방되찾기", "넘긴방", "스크립트갱신", "공지전송"];
+
+/** 넘긴 방 이름들. 읽지 못하면 빈 목록 — 두 번 답하는 편이 아무도 답하지 않는 것보다 낫다. */
+function loadMovedRooms() {
+    try {
+        if(!FileStream.exists(MOVED_ROOMS_PATH)) return [];
+
+        const rooms = JSON.parse(String(FileStream.read(MOVED_ROOMS_PATH)));
+        return Array.isArray(rooms) ? rooms : [];
+    } catch (e) {
+        Log.e("넘긴 방 목록을 읽지 못했습니다: " + e);
+        return [];
+    }
+}
+
+/** @@방넘기기 [방 이름] / @@방되찾기 [방 이름] / @@넘긴방 */
+function handleMovedRooms(msg, featString, roomName) {
+    const movable = ROOM_LIST.concat(ADMIN_NAME);
+    let head = "";
+
+    if(featString !== "넘긴방") {
+        // 이름이 조금만 달라도 폰 봇이 계속 답하므로 아는 방만 받는다
+        if(movable.indexOf(roomName) < 0) {
+            msg.reply(`방 이름을 아래와 똑같이 적어 주세요.\n\n@@${featString} [방 이름]\n\n${movable.join("\n")}`);
+            return;
+        }
+
+        const handOver = featString === "방넘기기";
+        const next = loadMovedRooms().filter(name => name !== roomName);
+        if(handOver) next.push(roomName);
+        FileStream.write(MOVED_ROOMS_PATH, JSON.stringify(next));
+
+        if((loadMovedRooms().indexOf(roomName) >= 0) !== handOver) {
+            msg.reply(`저장하지 못했습니다. 바뀐 것이 없습니다: ${roomName}`);
+            return;
+        }
+        head = handOver
+            ? `[방 넘김] ${roomName}\n이제 폰 봇은 이 방에 답하지 않습니다. 새 봇 설정에 이 방이 없으면 아무도 답하지 않습니다.\n\n`
+            : `[방 되찾음] ${roomName}\n이제 폰 봇이 이 방에 답합니다. 새 봇 설정에 이 방이 남아 있으면 두 번 답합니다.\n\n`;
+    }
+
+    const moved = loadMovedRooms();
+    const mine = movable.filter(name => moved.indexOf(name) < 0);
+    msg.reply(`${head}폰 봇이 맡은 방: ${mine.join(" / ") || "없음"}\n새 봇에 넘긴 방: ${moved.join(" / ") || "없음"}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 원격 스크립트 갱신
 //
 // 폰에 파일을 넣는 길이 adb push 뿐이라, 맥과 폰이 같은 망에 있고 무선 디버깅
@@ -1970,6 +2031,9 @@ function onCommand(msg) {
         const options = command.split(/\s+/).slice(1);
         const rawText = rawArgument(command, featString);
 
+        // 넘긴 방에서는 새 봇도 같은 명령을 듣는다
+        if(MOVED_ROOM_COMMANDS.indexOf(featString) < 0 && loadMovedRooms().indexOf(msg.room) >= 0) return;
+
         // 등록은 인증 이전에 처리한다
         if(featString === "관리자등록") {
             handleAdminEnroll(msg, options);
@@ -2016,6 +2080,11 @@ function onCommand(msg) {
             return;
         }
 
+        if(featString === "방넘기기" || featString === "방되찾기" || featString === "넘긴방") {
+            handleMovedRooms(msg, featString, rawText.trim());
+            return;
+        }
+
         if(featString === "공지전송") {
             // 공지는 쓴 그대로 나가야 한다. options 는 공백으로 쪼갠 것이라
             // 줄바꿈이 사라진다 — 원문을 쓴다.
@@ -2024,16 +2093,25 @@ function onCommand(msg) {
                 return;
             }
 
+            const moved = loadMovedRooms();
+            let sent = [];
             let failure = [];
+            let skipped = [];
             for(let roomName of ROOM_LIST) {
-                if(!bot.canReply(roomName)) {
-                    failure.push(roomName);
+                if(moved.indexOf(roomName) >= 0) {
+                    skipped.push(roomName);
+                    continue;
                 }
+                (bot.canReply(roomName) ? sent : failure).push(roomName);
                 bot.send(roomName, rawText);
             }
-            message += "공지 전송 완료.\n";
+            // 방을 옮기는 동안에는 두 봇이 따로 보고한다. 어느 방에 갔는지 적어야 빠진 방이 보인다
+            message += `공지 전송 완료.\n보낸 톡방: ${sent.join(" / ") || "없음"}`;
             if(failure.length > 0) {
-                message += `아래 톡방은 전송이 불가능합니다:\n${failure.join(" / ")}`;
+                message += `\n아래 톡방은 전송이 불가능합니다:\n${failure.join(" / ")}`;
+            }
+            if(skipped.length > 0) {
+                message += `\n새 봇에 넘긴 톡방: ${skipped.join(" / ")}`;
             }
             bot.send(ADMIN_NAME, message);
         }
