@@ -16,6 +16,36 @@ if (typeof TimeAlarmManager === 'undefined') {
 if (TimeAlarmManager.nextChangeAt === undefined) TimeAlarmManager.nextChangeAt = null;
 
 const TARGET_ROOMS = ["06-21", "집사 네 마리", "아케인 편안길드", "무친자들의 모임", "앙메톡", "그녀석의 재획교실"]; // 알림을 보낼 방 목록
+
+// 새 봇(iris/)에 넘긴 방. gsbot 의 "@@방넘기기" 가 이 파일에 적고, 넘긴 방에는 새 봇이
+// 알림을 보낸다. 새 봇도 이 스크립트를 그대로 쓰므로 위의 목록에서 빼지 않는다.
+// gsbot.js 의 같은 상수와 맞춘다.
+const MOVED_ROOMS_PATH = `${FileStream.getSdcardPath()}/msgbot/Bots/gsbot/moved_rooms.json`;
+
+// 읽지 못하면 빈 목록 — 두 번 보내는 편이 아무도 보내지 않는 것보다 낫다
+function loadMovedRooms() {
+    try {
+        if (!FileStream.exists(MOVED_ROOMS_PATH)) return [];
+        const rooms = JSON.parse(String(FileStream.read(MOVED_ROOMS_PATH)));
+        return Array.isArray(rooms) ? rooms : [];
+    } catch (e) {
+        Log.e("넘긴 방 목록을 읽지 못했습니다: " + e);
+        return [];
+    }
+}
+
+// 이 봇이 알림을 보낼 방
+function myRooms() {
+    const moved = loadMovedRooms();
+    return TARGET_ROOMS.filter(roomName => !moved.includes(roomName));
+}
+
+// 알림 방을 하나라도 넘겼으면 새 봇에서도 이 스크립트가 돌며 같은 데이터를 받아 온다.
+// 데이터를 받았다는 푸시와 보고는 그쪽에 맡겨 두 번 가지 않게 한다. 실패는 각자 알린다.
+function reportsLoad() {
+    return myRooms().length === TARGET_ROOMS.length;
+}
+
 const EC2_API_URL = "https://botapi.maple-ing.com/api/intervalMessage/all"; // EC2 엔드포인트 URL
 const FCM_API_URL = "https://botapi.maple-ing.com/api/fcm/send-all"; // fcm 알림 전송 URL
 // 봇 서버 토큰. 저장소가 공개라 코드에 두지 않고 폰의 Database 에만 둔다.
@@ -177,15 +207,17 @@ function fetchNotificationsFromEC2() {
         Log.i("EC2에서 " + count + "개의 알림 데이터를 성공적으로 로드했습니다.");
 
         // Flutter 앱에 알림 전송
-        sendNotificationToFlutterApp(
-            "알림 데이터 업데이트",
-            count + "개의 알림이 업데이트되었습니다.",
-            {
-                type: "data_update",
-                count: String(count),  // ← 문자열로 변환
-                timestamp: new Date().toISOString()
-            }
-        );
+        if (reportsLoad()) {
+            sendNotificationToFlutterApp(
+                "알림 데이터 업데이트",
+                count + "개의 알림이 업데이트되었습니다.",
+                {
+                    type: "data_update",
+                    count: String(count),  // ← 문자열로 변환
+                    timestamp: new Date().toISOString()
+                }
+            );
+        }
 
         return {
             success: true,
@@ -300,7 +332,7 @@ function loadAndRemember(reason) {
     if (result && result.success) {
         TimeAlarmManager.lastLoadDay = kstDayIndex(now);
         Log.i(reason + " 로드 완료: " + result.count + "개");
-        notifyAdmin(result.message);
+        if (reportsLoad()) notifyAdmin(result.message);
     }
     return result;
 }
@@ -434,7 +466,7 @@ function isDueAt(n, t) {
 // 알림이 없으면 false 를 돌려주는데, 예전에는 그 값을 버려서 안 나간 줄을 몰랐다.
 function sendToRooms(message) {
     const failed = [];
-    TARGET_ROOMS.forEach(roomName => {
+    myRooms().forEach(roomName => {
         if (bot.send(roomName, message)) return;
         failed.push(roomName);
     });
@@ -570,7 +602,9 @@ function getNotificationInfo() {
 
     const last = TimeAlarmManager.lastCheckedMinute;
     const tick = last === null ? "아직 없음" : kstClock(last) + " (" + (currentMinute() - last) + "분 전)";
-    const blocked = TARGET_ROOMS.filter(roomName => !bot.canReply(roomName));
+    const mine = myRooms();
+    const blocked = mine.filter(roomName => !bot.canReply(roomName));
+    const moved = TARGET_ROOMS.filter(roomName => !mine.includes(roomName));
 
     const loaded = notifications.length === 0
         ? "현재 로드된 알림이 없습니다."
@@ -578,7 +612,8 @@ function getNotificationInfo() {
 
     const change = TimeAlarmManager.nextChangeAt === null ? "없음" : kstStamp(TimeAlarmManager.nextChangeAt);
 
-    return `${loaded}\n\n마지막 확인: ${tick}\n다음 변경 예약: ${change}\n답장 불가 방: ${blocked.length > 0 ? blocked.join(" / ") : "없음"}`;
+    return `${loaded}\n\n마지막 확인: ${tick}\n다음 변경 예약: ${change}\n답장 불가 방: ${blocked.length > 0 ? blocked.join(" / ") : "없음"}` +
+        (moved.length > 0 ? `\n새 봇에 넘긴 방: ${moved.join(" / ")}` : "");
 }
 
 const NO_NOTIFICATIONS = "현재 로드된 알림이 없습니다. !알림로드 로 불러올 수 있습니다.";
@@ -628,6 +663,9 @@ function onMessage(msg) {
     if (!ADMIN_USERS.includes(msg.author.name)) {
         return;
     }
+    // 넘긴 방에서는 새 봇이 답한다. 관리자 갠톡만은 넘긴 뒤에도 듣는다 — 두 봇이 알림을
+    // 따로 받아 두므로 !알림로드 를 둘 다 해야 폰이 맡은 방에 옛 알림이 나가지 않는다.
+    if (msg.room !== ADMIN_USERS[0] && loadMovedRooms().includes(msg.room)) return;
 
     const content = msg.content.trim();
     const checkMatch = content.match(/^!알림확인(?:\s+(\d+))?$/);

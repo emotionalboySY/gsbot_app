@@ -18,6 +18,8 @@ const { createBridge } = require('./bridge.js');
 const BOTS = ['gsbot', 'gsbot_loop'];
 const BOTS_DIR = path.join(__dirname, '..', 'Bots');
 const ADMIN_NAME = '승엽[EmotionB_SY]';   // 스크립트들이 관리자 1:1 방 이름으로 쓰는 값
+// 폰에서만 되는 관리자 명령. 1:1 방에서는 폰 봇도 같은 메시지를 들으므로 여기서는 답하지 않는다
+const PHONE_COMMANDS = /^@@\s*(스크립트갱신|방넘기기|방되찾기|넘긴방)(\s|$)/;
 const WEBHOOK_CHECK_MS = 30000;
 const STOP_WAIT_MS = 3000;      // 끌 때 진행 중인 명령을 기다려 주는 시간
 
@@ -93,7 +95,8 @@ async function start(config, overrides) {
             return false;   // 등록 전이거나 해제됨
         }
     }
-    runtimes.forEach((runtime, i) => bridge.attach(runtime, bots[i] === 'gsbot_loop' ? isRegisteredAdmin : null));
+    runtimes.forEach((runtime, i) => bridge.attach(runtime, bots[i] === 'gsbot_loop'
+        ? isRegisteredAdmin : (msg) => !PHONE_COMMANDS.test(msg.content)));
 
     const port = await bridge.listen(config.webhook.host, config.webhook.port);
     const url = `http://${config.webhook.host}:${port}/`;
