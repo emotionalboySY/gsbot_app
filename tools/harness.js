@@ -69,6 +69,7 @@ const PRELUDE = `(function (seed, fixedNow) {
  *   - database: Database 초기 내용 { 파일명: 문자열 }
  *   - adminHash: Database 의 admin.json 에 심을 hash (관리자 명령 검증용)
  *   - adminToken: admin_token.txt 에 심을 토큰
+ *   - java: Java 전역 (gsbot_loop 가 시작하면서 쓴다)
  */
 function loadBot(opts) {
     opts = opts || {};
@@ -260,6 +261,7 @@ function loadBot(opts) {
     sandbox.Packages.android.content.Intent.CATEGORY_HOME = 'android.intent.category.HOME';
     sandbox.Packages.android.content.Intent.FLAG_ACTIVITY_NEW_TASK = 0x10000000;
     sandbox.global = sandbox;
+    if (opts.java) sandbox.Java = opts.java;
 
     const context = vm.createContext(sandbox);
 
@@ -334,4 +336,4 @@ function loadBot(opts) {
     return { send, emit, fireTimers, advanceTime, state, db, sandbox, context, Event };
 }
 
-module.exports = { loadBot, defaultResponse, BOT_SOURCE };
+module.exports = { loadBot, defaultResponse, BOT_SOURCE, PRELUDE };

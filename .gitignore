@@ -7,3 +7,7 @@ log.json
 # 봇 실행 중 생성되는 로컬 데이터 (관리자 해시·등록 토큰 등 비밀 포함)
 Database/
 DebugRoom/
+
+# Iris 용 봇의 설정(방 번호)과 데이터(토큰·관리자 정보)
+iris/config.json
+iris/data/

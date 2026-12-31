@@ -1,0 +1,12 @@
+{
+    "irisUrl": "http://127.0.0.1:3000",
+    "webhook": { "host": "172.17.0.1", "port": 5000 },
+    "dataDir": "data",
+    "bots": ["gsbot", "gsbot_loop"],
+    "rooms": [
+        { "id": "100000000000001", "name": "승엽[EmotionB_SY]", "direct": true },
+        { "id": "10000000000000002", "name": "카카오톡 방 이름" }
+    ],
+    "phoneRooms": ["아직 폰 봇이 맡은 방 이름"],
+    "probeRoom": "100000000000003"
+}
